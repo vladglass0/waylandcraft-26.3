@@ -55,5 +55,8 @@ jobs:
     - name: Upload artifact
       uses: actions/upload-artifact@v7
       with:
-        path: build/libs/waylandcraft.jar
+        path: |
+          build/libs/waylandcraft-*.jar
+          !build/libs/*-sources.jar
+        if-no-files-found: error
         archive: false
