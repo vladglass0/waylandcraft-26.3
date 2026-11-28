@@ -8,8 +8,8 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
 import org.jspecify.annotations.NonNull;
 
-import com.mojang.blaze3d.opengl.GlDevice;
-import com.mojang.blaze3d.systems.GpuDeviceBackend;
+import com.mojang.renderpearl.backend.opengl.GlDevice;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import dev.evvie.waylandcraft.WaylandCraftCommon;
@@ -18,7 +18,6 @@ import dev.evvie.waylandcraft.bridge.dmabuf.DmabufFormat;
 import dev.evvie.waylandcraft.desktop.RawDesktopEntry;
 import dev.evvie.waylandcraft.egl.EGL;
 import dev.evvie.waylandcraft.egl.EGLHelper;
-import dev.evvie.waylandcraft.render.WindowFramebuffer;
 import dev.evvie.waylandcraft.utils.CursorShape;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -58,19 +57,20 @@ public class WaylandCraftBridge {
 	}
 	
 	private static DmabufFeedbackData initBackend() {
-		GpuDeviceBackend deviceBackend = RenderSystem.getDevice().backend;
-		if(deviceBackend instanceof GlDevice) {
+
+		if(RenderSystem.getDevice() instanceof FrontendGpuDevice device && device.backend instanceof GlDevice) {
 			return initBackendEGL();
 		}
 		
-		WaylandCraftCommon.LOGGER.error("Unsupported graphics backend!");
+		WaylandCraftCommon.LOGGER.info("DMA-BUF is unavailable on this graphics backend. Using Wayland shared memory.");
 		return null;
 	}
 	
 	private static DmabufFeedbackData initBackendEGL() {
 		long eglDisplay = EGL.getEGLDisplay();
 		if(eglDisplay == 0) {
-			throw new RuntimeException("Failed to get EGL display!");
+			WaylandCraftCommon.LOGGER.warn("No EGL display. Using Wayland shared memory.");
+			return null;
 		}
 		
 		String renderNodePath = EGLHelper.queryRenderNodePath(eglDisplay);
@@ -122,7 +122,6 @@ public class WaylandCraftBridge {
 		// Flush outgoing display buffers
 		flushDisplay(instance);
 		
-		WindowFramebuffer.endFrame();
 		
 		profiler.pop();
 	}

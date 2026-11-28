@@ -1,27 +1,29 @@
 package dev.evvie.waylandcraft.render;
 
 import java.nio.ByteBuffer;
-import java.util.OptionalInt;
+import java.util.Optional;
+
+import org.joml.Vector4f;
 
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.opengl.GL33;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 
-import com.mojang.blaze3d.opengl.GlDevice;
-import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.renderpearl.backend.opengl.GlDevice;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.GpuDeviceBackend;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import com.mojang.blaze3d.textures.TextureFormat;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.GpuFormat;
 
 import dev.evvie.waylandcraft.WaylandCraft;
 import dev.evvie.waylandcraft.WaylandCraftCommon;
@@ -51,12 +53,12 @@ public abstract class BufferTexture {
 	public abstract void release();
 	
 	public static BufferTexture createShmTexture(long ptr, int width, int height, int format, int stride) {
-		GpuDeviceBackend deviceBackend = RenderSystem.getDevice().backend;
-		if(deviceBackend instanceof GlDevice) {
-			return new GlShmBufferTexture(ptr, width, height, format, stride);
+
+		if(RenderSystem.getDevice() instanceof FrontendGpuDevice device && device.backend instanceof GlDevice glDevice) {
+			return new GlShmBufferTexture(glDevice, ptr, width, height, format, stride);
 		}
 		
-		throw new RuntimeException("Unsupported backed");
+		return new ShmBufferTexture(ptr, width, height, format, stride);
 	}
 	
 	public static BufferTexture createSinglePixelTexture(byte r, byte g, byte b, byte a) {
@@ -64,13 +66,13 @@ public abstract class BufferTexture {
 	}
 	
 	public static @Nullable DmabufTexture createDmabufTexture(Dmabuf dmabuf) {
-		GpuDeviceBackend deviceBackend = RenderSystem.getDevice().backend;
+
 		try {
-			if(deviceBackend instanceof GlDevice) {
-				return new GlDmabufTexture(dmabuf);
+			if(RenderSystem.getDevice() instanceof FrontendGpuDevice device && device.backend instanceof GlDevice glDevice) {
+				return new GlDmabufTexture(glDevice, dmabuf);
 			}
 			
-			throw new RuntimeException("Unsupported backed");
+			return null;
 		} catch(DmabufImportFailedException e) {
 			return null;
 		}
@@ -84,12 +86,12 @@ public abstract class BufferTexture {
 		private SinglePixelBufferTexture(byte r, byte g, byte b, byte a) {
 			super(1, 1, FORMAT_ARGB8888);
 			
-			texture = RenderSystem.getDevice().createTexture("buffertexture-" + this.hashCode(), GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, TextureFormat.RGBA8, 1, 1, 1, 1);
+			texture = RenderSystem.getDevice().createTexture("buffertexture-" + this.hashCode(), GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
 			textureView = RenderSystem.getDevice().createTextureView(texture);
 			
 			try(MemoryStack stack = MemoryStack.stackPush()) {
 				ByteBuffer data = stack.bytes(r, g, b, a);
-				RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, data, NativeImage.Format.RGBA, 0, 0, 0, 0, 1, 1);
+				RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, data, 0, 0, 0, 0, 1, 1);
 			}
 		}
 		
@@ -107,6 +109,47 @@ public abstract class BufferTexture {
 		
 	}
 	
+	// Vulkan and other backends upload a packed RGBA copy of the Wayland SHM buffer.
+	private static class ShmBufferTexture extends BufferTexture {
+		private final GpuTexture texture;
+		private final GpuTextureView textureView;
+
+		private ShmBufferTexture(long ptr, int width, int height, int format, int stride) {
+			super(width, height, format);
+			int rowBytes = Math.multiplyExact(width, 4);
+			ByteBuffer source = MemoryUtil.memByteBuffer(ptr, Math.multiplyExact(stride, height));
+			ByteBuffer rgba = MemoryUtil.memAlloc(Math.multiplyExact(rowBytes, height));
+			try {
+				for(int y = 0; y < height; y++) {
+					for(int x = 0; x < rowBytes; x += 4) {
+						int pixel = y * stride + x;
+						rgba.put(source.get(pixel + 2)).put(source.get(pixel + 1)).put(source.get(pixel));
+						rgba.put(format == FORMAT_XRGB8888 ? (byte) 255 : source.get(pixel + 3));
+					}
+				}
+				rgba.flip();
+				var device = RenderSystem.getDevice();
+				texture = device.createTexture("wayland-shm", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+						GpuFormat.RGBA8_UNORM, width, height, 1, 1);
+				device.createCommandEncoder().writeToTexture(texture, rgba, 0, 0, 0, 0, width, height);
+				textureView = device.createTextureView(texture);
+			} finally {
+				MemoryUtil.memFree(rgba);
+			}
+		}
+
+		@Override
+		public GpuTextureView getTextureView() {
+			return textureView;
+		}
+
+		@Override
+		public void release() {
+			textureView.close();
+			texture.close();
+		}
+	}
+
 	private static class GlShmBufferTexture extends BufferTexture {
 		
 		public final int id;
@@ -116,20 +159,20 @@ public abstract class BufferTexture {
 		private final long ptr;
 		private final int stride;
 		
-		private GlShmBufferTexture(long ptr, int width, int height, int format, int stride) {
+		private GlShmBufferTexture(GlDevice glDevice, long ptr, int width, int height, int format, int stride) {
 			super(width, height, format);
 			
 			this.id = GlStateManager._genTexture();
 			this.ptr = ptr;
 			this.stride = stride;
 			
-			texture = IGlTextureMixin.createTexture(GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, "buffertexture-" + this.hashCode(), TextureFormat.RGBA8, width, height, 1, 1, id);
+			texture = IGlTextureMixin.createTexture(GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, "buffertexture-" + this.hashCode(), GpuFormat.RGBA8_UNORM, width, height, 1, 1, id, glDevice.frameBufferCache());
 			textureView = RenderSystem.getDevice().createTextureView(texture);
 			
-			init();
+			init(glDevice);
 		}
 		
-		private void init() {
+		private void init(GlDevice glDevice) {
 			GlStateManager._bindTexture(this.id);
 			GlStateManager._texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MAX_LEVEL, 0);
 			GlStateManager._texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MIN_LOD, 0);
@@ -169,7 +212,7 @@ public abstract class BufferTexture {
 		private DmabufTexture(Dmabuf buf) throws DmabufImportFailedException {
 			super(buf.width(), buf.height(), BufferTexture.FORMAT_ARGB8888);
 			
-			target = new TextureTarget("dmabuf-target-" + this.hashCode(), width, height, false);
+			target = new TextureTarget("dmabuf-target-" + this.hashCode(), width, height, GpuFormat.RGBA8_UNORM, null);
 		}
 		
 		protected abstract void doFree();
@@ -193,11 +236,11 @@ public abstract class BufferTexture {
 		public void copyData() {
 			if(internalView == null) throw new IllegalStateException("copyData() called on non-backed DmabufTexture");
 			
-			try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Dmabuf blit", target.getColorTextureView(), OptionalInt.of(0x00000000))) {
-				renderPass.setPipeline(RenderPipelines.TRACY_BLIT);
+			try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Dmabuf blit", target.getColorTextureView(), Optional.of(new Vector4f()))) {
+				renderPass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.TRACY_BLIT));
 				RenderSystem.bindDefaultUniforms(renderPass);
-				renderPass.bindTexture("InSampler", internalView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-				renderPass.draw(0, 3);
+				renderPass.setUniform("InSampler", internalView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+				renderPass.draw(3, 1, 0, 0);
 			}
 		}
 		
@@ -249,7 +292,7 @@ public abstract class BufferTexture {
 		private final long eglImage;
 		private int eglImageTex = -1;
 		
-		private GlDmabufTexture(Dmabuf buf) throws DmabufImportFailedException {
+		private GlDmabufTexture(GlDevice glDevice, Dmabuf buf) throws DmabufImportFailedException {
 			super(buf);
 			
 			long dpy = EGL.getEGLDisplay();
@@ -259,11 +302,11 @@ public abstract class BufferTexture {
 				throw new DmabufImportFailedException();
 			}
 			
-			init();
+			init(glDevice);
 			copyData();
 		}
 		
-		private void init() {
+		private void init(GlDevice glDevice) {
 			/* Create texture for EGLImage */
 			eglImageTex = GlStateManager._genTexture();
 			GlStateManager._bindTexture(eglImageTex);
@@ -274,10 +317,10 @@ public abstract class BufferTexture {
 			GlStateManager._texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MIN_FILTER, GL33.GL_LINEAR);
 			GlStateManager._texParameter(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MAG_FILTER, GL33.GL_NEAREST);
 			
-			long glEGLImageTargetTexture2DOES = GLFW.glfwGetProcAddress("glEGLImageTargetTexture2DOES");
+			long glEGLImageTargetTexture2DOES = SDLVideo.SDL_GL_GetProcAddress("glEGLImageTargetTexture2DOES");
 			JNI.invokeJV(GL33.GL_TEXTURE_2D, eglImage, glEGLImageTargetTexture2DOES);
 			
-			GlTexture glTexture = IGlTextureMixin.createTexture(GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, "eglimage-" + this.hashCode(), TextureFormat.RGBA8, width, height, 1, 1, eglImageTex);
+			GlTexture glTexture = IGlTextureMixin.createTexture(GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, "eglimage-" + this.hashCode(), GpuFormat.RGBA8_UNORM, width, height, 1, 1, eglImageTex, glDevice.frameBufferCache());
 			internalView = RenderSystem.getDevice().createTextureView(glTexture);
 		}
 		

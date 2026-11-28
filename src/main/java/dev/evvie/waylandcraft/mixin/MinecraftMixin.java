@@ -22,7 +22,7 @@ public class MinecraftMixin {
 		WaylandCraft.instance.update();
 	}
 	
-	@Inject(method = "renderFrame", at = @At(value = "INVOKE_STRING", target = "Lnet/minecraft/util/profiling/ProfilerFiller;push(Ljava/lang/String;)V", args = "ldc=present"))
+	@Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/GpuSurface;blitFromTexture(Lcom/mojang/renderpearl/api/commands/CommandEncoder;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
 	public void hotfixRenderFrame(boolean advanceGameTime, CallbackInfo info) {
 		WindowTranslucencyHotfix.render();
 	}

@@ -8,7 +8,9 @@ import java.util.Optional;
 
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2fStack;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLMouse;
+
+import com.mojang.blaze3d.platform.InputConstants;
 
 import dev.evvie.waylandcraft.WaylandCraft;
 import dev.evvie.waylandcraft.WaylandCraftCommon;
@@ -18,13 +20,12 @@ import dev.evvie.waylandcraft.bridge.WLCSurface;
 import dev.evvie.waylandcraft.bridge.WLCToplevel;
 import dev.evvie.waylandcraft.bridge.WaylandCraftBridge;
 import dev.evvie.waylandcraft.bridge.WaylandCraftBridge.Size;
+import dev.evvie.waylandcraft.bridge.WaylandInput;
 import dev.evvie.waylandcraft.desktop.DesktopEntry;
 import dev.evvie.waylandcraft.grabs.WindowGrab;
-import dev.evvie.waylandcraft.mixin.IMouseHandlerMixin;
 import dev.evvie.waylandcraft.render.RenderUtils;
 import dev.evvie.waylandcraft.render.WindowFramebuffer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ImageWidget;
@@ -57,8 +58,6 @@ public class WindowManagerScreen extends Screen {
 	
 	private boolean resizeMode = false;
 	private WLCToplevel resizeToplevel = null;
-	private double resizeLastX = Double.NaN;
-	private double resizeLastY = Double.NaN;
 	private int resizeWidth = -1;
 	private int resizeHeight = -1;
 	
@@ -199,13 +198,12 @@ public class WindowManagerScreen extends Screen {
 		if(focused == null || focused.fullscreen) return;
 		
 		wlc.bridge.sendMotionOutside();
-		GLFW.glfwSetInputMode(Minecraft.getInstance().getWindow().handle(), GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
+		if(!SDLMouse.SDL_SetWindowRelativeMouseMode(minecraft.getWindow().handle(), true)) return;
 		
 		resizeMode = true;
 		resizeToplevel = focused;
 		resizeWidth = focused.geometry.width();
 		resizeHeight = focused.geometry.height();
-		resizeLastX = resizeLastY = Double.NaN;
 	}
 	
 	private void onPinPressed(Button button) {
@@ -229,7 +227,7 @@ public class WindowManagerScreen extends Screen {
 				makes fullscreen windows properly take up the whole screen, \
 				disabling all of the other UI elements.
 				""";
-		minecraft.setScreen(new PopupScreen.Builder(this, Component.literal("Window Manager Help"))
+		minecraft.gui.setScreen(new PopupScreen.Builder(this, Component.literal("Window Manager Help"))
 				.addMessage(Component.literal(message))
 				.addButton(Component.literal("Done"), (popup) -> popup.onClose())
 				.build());
@@ -238,20 +236,9 @@ public class WindowManagerScreen extends Screen {
 	private void exitResizeMode() {
 		if(resizeToplevel != null && resizeToplevel.isAlive()) wlc.bridge.resizeToplevel(resizeToplevel, resizeWidth, resizeHeight);
 		
-		long window = Minecraft.getInstance().getWindow().handle();
-		GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
-		
-		/* <HACK> */
-		/* The following code makes the game remember at what position the cursor is after it was moved in disabled mode during resize */
-		double mouseX[] = new double[1];
-		double mouseY[] = new double[1];
-		GLFW.glfwGetCursorPos(window, mouseX, mouseY);
-		
-		MouseHandler mouseHandler = Minecraft.getInstance().mouseHandler;
-		mouseHandler.setIgnoreFirstMove(); // don't accumulate any movement in accumulatedDX,DY
-		((IMouseHandlerMixin) mouseHandler).invokeOnMove(window, mouseX[0], mouseY[0]);
-		/* </HACK> */
-		
+		SDLMouse.SDL_SetWindowRelativeMouseMode(minecraft.getWindow().handle(), false);
+		minecraft.mouseHandler.setIgnoreFirstMove();
+
 		resizeMode = false;
 		resizeToplevel = null;
 	}
@@ -400,43 +387,27 @@ public class WindowManagerScreen extends Screen {
 		return null;
 	}
 	
+	public boolean resizeWithRelativeMotion(double dx, double dy) {
+		if(!resizeMode) return false;
+		if(!resizeToplevel.isAlive()) {
+			exitResizeMode();
+			return true;
+		}
+
+		Size bounds = wlc.bridge.getOutputBounds();
+		resizeWidth = Math.clamp(resizeWidth + (int) dx, 0, bounds.width());
+		resizeHeight = Math.clamp(resizeHeight + (int) dy, 0, bounds.height());
+		wlc.bridge.resizeToplevelInteractive(resizeToplevel, resizeWidth, resizeHeight);
+		return true;
+	}
+
 	@Override
 	public void mouseMoved(double x, double y) {
-		Size bounds = wlc.bridge.getOutputBounds();
-		
 		x *= guiScale;
 		y *= guiScale;
 		
-		if(resizeMode) {
-			wlc.bridge.sendMotionOutside();
-			
-			if(!resizeToplevel.isAlive()) {
-				exitResizeMode();
-				return;
-			}
-			
-			if(Double.isNaN(resizeLastX) || Double.isNaN(resizeLastY)) {
-				resizeLastX = x;
-				resizeLastY = y;
-			}
-			
-			int dx = (int) (x - resizeLastX) / 2;
-			int dy = (int) (y - resizeLastY) / 2;
-			resizeLastX = x;
-			resizeLastY = y;
-			
-			resizeWidth += dx;
-			resizeHeight += dy;
-			
-			resizeWidth = Math.clamp(resizeWidth, 0, bounds.width());
-			resizeHeight = Math.clamp(resizeHeight, 0, bounds.height());
-			
-//			WaylandCraft.LOGGER.info("RESIZE " + resizeWidth + ", " + resizeHeight + " [" + resizeInitialWidth + ", " + resizeInitialHeight + "]");
-			wlc.bridge.resizeToplevelInteractive(resizeToplevel, resizeWidth, resizeHeight);
-			
-			return;
-		}
-		
+		if(resizeMode) return;
+
 		HoveredSurface hovered = surfaceUnderPointer(x, y);
 		
 		if(implicitGrab != null && !implicitGrab.surface.isAlive()) implicitGrab = null;
@@ -483,7 +454,7 @@ public class WindowManagerScreen extends Screen {
 		
 		if(implicitGrab != null && !implicitGrab.pressedMouseButtons.contains(event.button())) {
 			implicitGrab.pressedMouseButtons.add(event.button());
-			wlc.bridge.sendButton(0x110 + event.button(), 1);
+			wlc.bridge.sendButton(WaylandInput.evdevButton(event.button()), 1);
 			
 			return true;
 		}
@@ -502,7 +473,7 @@ public class WindowManagerScreen extends Screen {
 		
 		if(implicitGrab != null && implicitGrab.pressedMouseButtons.contains(event.button())) {
 			implicitGrab.pressedMouseButtons.remove(event.button());
-			wlc.bridge.sendButton(0x110 + event.button(), 0);
+			wlc.bridge.sendButton(WaylandInput.evdevButton(event.button()), 0);
 			
 			if(implicitGrab.pressedMouseButtons.isEmpty()) implicitGrab = null;
 			
@@ -514,12 +485,12 @@ public class WindowManagerScreen extends Screen {
 	
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if(event.key() == GLFW.GLFW_KEY_ESCAPE && !captureModeEnabled) {
+		if(event.key() == InputConstants.KEY_ESCAPE && !captureModeEnabled) {
 			this.onClose();
 			return true;
 		}
 		
-		if(event.key() == GLFW.GLFW_KEY_Q && event.modifiers() == GLFW.GLFW_MOD_ALT) {
+		if(event.key() == InputConstants.KEY_Q && (event.modifiers() & InputConstants.MOD_ALT) != 0) {
 			captureModeEnabled = !captureModeEnabled;
 			return true;
 		}
@@ -531,8 +502,8 @@ public class WindowManagerScreen extends Screen {
 		
 		// Forward key press to current window
 		if(focused != null) {
-			int scancode = WaylandCraft.correctScancode(event.scancode());
-			wlc.bridge.pressKey(scancode);
+			int scancode = WaylandInput.xkbKeycode(event.key());
+			if(scancode != 0) wlc.bridge.pressKey(scancode);
 			return true;
 		}
 		
@@ -546,8 +517,8 @@ public class WindowManagerScreen extends Screen {
 		if(super.keyReleased(event)) return true;
 		
 		if(focused != null) {
-			int scancode = WaylandCraft.correctScancode(event.scancode());
-			wlc.bridge.releaseKey(scancode);
+			int scancode = WaylandInput.xkbKeycode(event.key());
+			if(scancode != 0) wlc.bridge.releaseKey(scancode);
 			return true;
 		}
 		
@@ -578,7 +549,7 @@ public class WindowManagerScreen extends Screen {
 	public void removed() {
 		if(resizeMode) exitResizeMode();
 		if(implicitGrab != null) {
-			implicitGrab.pressedMouseButtons.forEach((button) -> wlc.bridge.sendButton(0x110 + button, 0));
+			implicitGrab.pressedMouseButtons.forEach((button) -> wlc.bridge.sendButton(WaylandInput.evdevButton(button), 0));
 			implicitGrab = null;
 		}
 		wlc.bridge.deactivateKeyboard();

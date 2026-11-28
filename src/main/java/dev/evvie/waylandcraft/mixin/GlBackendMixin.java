@@ -1,21 +1,21 @@
 package dev.evvie.waylandcraft.mixin;
 
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLHints;
 import org.lwjgl.system.Platform;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import com.mojang.blaze3d.opengl.GlBackend;
+import com.mojang.renderpearl.backend.opengl.GlBackend;
 
 @Mixin(GlBackend.class)
 public class GlBackendMixin {
 	
-	@Inject(method = "setWindowHints", at = @At("TAIL"))
-	public void changeContextApi(CallbackInfo info) {
+	@Inject(method = "createWindow", at = @At("HEAD"))
+	public void changeContextApi(CallbackInfoReturnable<Long> info) {
 		if(Platform.get() != Platform.LINUX) return;
-		GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_CREATION_API, GLFW.GLFW_EGL_CONTEXT_API);
+		SDLHints.SDL_SetHint(SDLHints.SDL_HINT_VIDEO_FORCE_EGL, "1");
 	}
 	
 }

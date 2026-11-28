@@ -11,6 +11,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import dev.evvie.waylandcraft.WaylandCraft;
 import dev.evvie.waylandcraft.WaylandCraft.PointerCaptureOverlay;
+import dev.evvie.waylandcraft.gui.WindowManagerScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.input.MouseButtonInfo;
@@ -23,9 +24,9 @@ public class MouseHandlerMixin {
 		if(WaylandCraft.instance.onButtonPress(windowHandle, buttonInfo.button(), action, buttonInfo.modifiers())) info.cancel();
 	}
 	
-	@Inject(method = "onButton", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;getOverlay()Lnet/minecraft/client/gui/screens/Overlay;", ordinal = 0))
+	@Inject(method = "onButton", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;overlay()Lnet/minecraft/client/gui/screens/Overlay;", ordinal = 0))
 	public void onButtonMaybeOverlay(long windowHandle, MouseButtonInfo buttonInfo, int action, CallbackInfo info) {
-		if(Minecraft.getInstance().getOverlay() instanceof PointerCaptureOverlay && WaylandCraft.instance.pointerCapture != null) {
+		if(Minecraft.getInstance().gui.overlay() instanceof PointerCaptureOverlay && WaylandCraft.instance.pointerCapture != null) {
 			WaylandCraft.instance.onButtonPress(windowHandle, buttonInfo.button(), action, buttonInfo.modifiers());
 		}
 	}
@@ -35,13 +36,23 @@ public class MouseHandlerMixin {
 		if(WaylandCraft.instance.onScroll(windowHandle, scrollX, scrollY)) info.cancel();
 	}
 	
-	@Inject(method = "onScroll", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;getOverlay()Lnet/minecraft/client/gui/screens/Overlay;", ordinal = 0))
+	@Inject(method = "onScroll", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;overlay()Lnet/minecraft/client/gui/screens/Overlay;", ordinal = 0))
 	public void onScrollMaybeOverlay(long windowHandle, double scrollX, double scrollY, CallbackInfo info) {
-		if(Minecraft.getInstance().getOverlay() instanceof PointerCaptureOverlay && WaylandCraft.instance.pointerCapture != null) {
+		if(Minecraft.getInstance().gui.overlay() instanceof PointerCaptureOverlay && WaylandCraft.instance.pointerCapture != null) {
 			WaylandCraft.instance.onScroll(windowHandle, scrollX, scrollY);
 		}
 	}
 	
+	@Inject(method = "onMove", at = @At("HEAD"), cancellable = true)
+	private void resizeWindow(long windowHandle, double x, double y, double dx, double dy, CallbackInfo info) {
+		Minecraft minecraft = Minecraft.getInstance();
+		if(windowHandle == minecraft.getWindow().handle()
+				&& minecraft.gui.screen() instanceof WindowManagerScreen manager
+				&& manager.resizeWithRelativeMotion(dx, dy)) {
+			info.cancel();
+		}
+	}
+
 	@WrapOperation(method = "grabMouse", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/KeyMapping;setAll()V"))
 	private void stopSetAllKeys(Operation<Void> original) {
 		if(!WaylandCraft.PointerCaptureOverlay.STOP_KEYMAPPING_SET_ALL.isBound()) original.call();

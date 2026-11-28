@@ -6,7 +6,7 @@
 		"MouseHandlerMixin",
 		"GlBackendMixin",
 		"KeyboardHandlerMixin",
-		"IMouseHandlerMixin",
+		"IGlTextureMixin",
 		"ItemInHandRendererMixin",
 		"IItemInHandRendererMixin",
 		"MinecraftMixin",
@@ -14,7 +14,6 @@
 		"INativeImageMixin",
 		"ItemFrameRendererMixin",
 		"ItemFrameRenderStateMixin",
-		"IGlTextureMixin",
 		"FramerateLimitTrackerMixin",
 		"TitleScreenMixin",
 		"PauseScreenMixin"

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import org.jetbrains.annotations.Nullable;
 
 import dev.evvie.waylandcraft.WaylandCraft;
+import dev.evvie.waylandcraft.bridge.WaylandInput;
 import dev.evvie.waylandcraft.bridge.WLCAbstractWindow;
 import dev.evvie.waylandcraft.bridge.WLCSurface;
 import dev.evvie.waylandcraft.displays.WindowDisplay;
@@ -51,7 +52,7 @@ public class PointerGrabMap {
 		if(implicitGrabs == null) return;
 		if(implicitGrabs.contains(button)) return;
 		
-		int serial = wlc.bridge.sendButton(0x110 + button, 1);
+		int serial = wlc.bridge.sendButton(WaylandInput.evdevButton(button), 1);
 		implicitGrabs.add(button, serial);
 	}
 	
@@ -137,7 +138,7 @@ public class PointerGrabMap {
 		if(implicitGrabs == null) return;
 		
 		if(implicitGrabs.contains(button)) {
-			wlc.bridge.sendButton(0x110 + button, 0);
+			wlc.bridge.sendButton(WaylandInput.evdevButton(button), 0);
 			implicitGrabs.remove(button);
 		}
 		
@@ -148,7 +149,7 @@ public class PointerGrabMap {
 		if(implicitGrabs == null) return;
 		
 		for(ButtonPress press : implicitGrabs.buttons) {
-			wlc.bridge.sendButton(0x110 + press.button, 0);
+			wlc.bridge.sendButton(WaylandInput.evdevButton(press.button), 0);
 		}
 		implicitGrabs = null;
 	}

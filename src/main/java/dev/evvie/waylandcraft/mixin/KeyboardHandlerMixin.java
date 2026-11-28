@@ -1,6 +1,7 @@
 package dev.evvie.waylandcraft.mixin;
 
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.evvie.waylandcraft.bridge.WaylandInput;
 import org.spongepowered.asm.mixin.Mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -17,10 +18,10 @@ public class KeyboardHandlerMixin {
 	@WrapMethod(method = "keyPress")
 	private void handleKeyPress(long windowHandle, int action, KeyEvent event, Operation<Void> original) {
 		if(windowHandle == Minecraft.getInstance().getWindow().handle()) {
-			int scancode = WaylandCraft.correctScancode(event.scancode());
+			int scancode = WaylandInput.xkbKeycode(event.key());
 			updateInternal(scancode, action);
 			
-			boolean canCapture = Minecraft.getInstance().level != null && Minecraft.getInstance().screen == null;
+			boolean canCapture = Minecraft.getInstance().level != null && Minecraft.getInstance().gui.screen() == null;
 			if(canCapture && WaylandCraft.instance.onKeyPress(windowHandle, event.key(), scancode, action, event.modifiers())) {
 				// Key press has been consumed
 				return;
@@ -31,10 +32,10 @@ public class KeyboardHandlerMixin {
 	}
 	
 	private void updateInternal(int scancode, int action) {
-		if(WaylandCraft.instance.bridge == null) return;
-		if(action != GLFW.GLFW_PRESS && action != GLFW.GLFW_RELEASE) return;
+		if(scancode == 0 || WaylandCraft.instance.bridge == null) return;
+		if(action != InputConstants.PRESS && action != InputConstants.RELEASE) return;
 		
-		WaylandCraft.instance.bridge.internalKeyUpdate(scancode, action == GLFW.GLFW_PRESS);
+		WaylandCraft.instance.bridge.internalKeyUpdate(scancode, action == InputConstants.PRESS);
 	}
 	
 }

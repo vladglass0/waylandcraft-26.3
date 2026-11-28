@@ -1,7 +1,7 @@
 package dev.evvie.waylandcraft.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 import dev.evvie.waylandcraft.WaylandCraft;
 import net.minecraft.client.Minecraft;
@@ -320,8 +320,8 @@ public class SettingsWidget extends AbstractWidget {
 		
 		@Override
 		public boolean onKeyPressed(KeyEvent event) {
-			boolean isEnter = event.key() == GLFW.GLFW_KEY_ENTER;
-			boolean isBackspace = event.key() == GLFW.GLFW_KEY_BACKSPACE;
+			boolean isEnter = event.key() == InputConstants.KEY_RETURN;
+			boolean isBackspace = event.key() == InputConstants.KEY_BACKSPACE;
 			
 			if(isEnter && entry != null) {
 				stopEntry();
@@ -336,7 +336,8 @@ public class SettingsWidget extends AbstractWidget {
 				return true;
 			}
 			
-			int digit = event.getDigit();
+			int keycode = event.keycode();
+			int digit = keycode >= '0' && keycode <= '9' ? keycode - '0' : -1;
 			if(digit != -1) {
 				if(entry != null) entry += digit;
 				else entry = "" + digit;
@@ -398,7 +399,7 @@ public class SettingsWidget extends AbstractWidget {
 		
 		@Override
 		public boolean onKeyPressed(KeyEvent event) {
-			if(event.key() == GLFW.GLFW_KEY_ENTER) {
+			if(event.key() == InputConstants.KEY_RETURN) {
 				saveValue();
 				return true;
 			}

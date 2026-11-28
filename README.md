@@ -8,8 +8,9 @@ Now available on [Modrinth](https://modrinth.com/mod/waylandcraft)!
 
 ## System dependencies
 - OS: Linux
-- Minecraft 26.1.2
-- Fabric mod loader
+- Minecraft 26.3
+- Fabric Loader 0.20.1 or newer
+- Fabric API for Minecraft 26.3
 - xkbcommon library 1.11.0
 - xkbcommon tools (xkbcli)
 - xwayland-satellite (for Xwayland support)
@@ -22,11 +23,12 @@ Additionally recommended:
 1. Do not use a Minecraft launcher packaged as a flatpak! You won't be able to use your apps.
 2. For nvidia: Set the `__GL_THREADED_OPTIMIZATIONS` environment variable to `0` in your launcher.
 3. The Zink OpenGL driver has been known to cause issues. Use native OpenGL instead.
-4. Tools like mangohud or obs-gamecapture that hook into OpenGL can cause the mod to fail initializing fully.
+4. Tools like mangohud or obs-gamecapture that hook into OpenGL can interfere with DMA-BUF.
+5. DMA-BUF requires OpenGL with EGL. Other graphics configurations can use Wayland shared-memory buffers.
 
 ## Frequently Asked Questions
 ### How do I use this thing?
-Download the mod from the releases section, install Minecraft Fabric for 26.1.2 and drag the jar file in your mods folder.
+Download the mod from the releases section, install Minecraft Fabric for 26.3 and drag the jar file in your mods folder.
 Look at your keybind settings. By default `V` opens the app launcher, `G` enables keyboard capture allowing you to type in
 the windows, `B` opens the window manager screen.
 
